@@ -1,0 +1,597 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<title>OMR Web · Cámara + Calificación (ZipGrade-like)</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no" />
+<style>
+  :root{
+    --bg:#0f172a;--panel:#111827;--line:#1f2937;--txt:#e5e7eb;--mut:#9ca3af;
+    --pri:#3b82f6;--ok:#10b981;--warn:#f59e0b;--err:#ef4444;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--txt)}
+  header{padding:10px 14px;background:var(--panel);border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  header h1{font-size:15px;margin:0;flex:1}
+  .tag{font-size:11px;padding:2px 8px;background:var(--line);border-radius:99px;color:var(--mut)}
+  main{display:grid;grid-template-columns:340px 1fr;height:calc(100vh - 47px)}
+  @media(max-width:820px){main{grid-template-columns:1fr;height:auto}.stage{min-height:50vh}}
+  aside{background:var(--panel);border-right:1px solid var(--line);padding:12px;overflow:auto}
+  .stage{position:relative;overflow:auto;background:#0a0f1c;display:flex;align-items:flex-start;justify-content:center}
+  .stage-wrap{position:relative;display:inline-block}
+  canvas{display:block;max-width:100%;height:auto}
+  #overlay{position:absolute;left:0;top:0;cursor:crosshair}
+  fieldset{border:1px solid var(--line);border-radius:8px;padding:10px;margin:0 0 12px}
+  legend{padding:0 6px;color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.5px}
+  label{display:block;font-size:12px;color:var(--mut);margin:8px 0 4px}
+  input,select,textarea{width:100%;background:#0b1220;color:var(--txt);border:1px solid var(--line);border-radius:6px;padding:7px 8px;font:inherit}
+  textarea{min-height:70px;font-family:ui-monospace,Menlo,monospace;font-size:12px}
+  button{background:var(--pri);color:#fff;border:0;border-radius:6px;padding:9px 10px;font:inherit;cursor:pointer;width:100%;margin-top:6px}
+  button.ghost{background:#1f2937}button.ok{background:var(--ok)}button.warn{background:var(--warn);color:#111}button.err{background:var(--err)}
+  button:disabled{opacity:.5;cursor:not-allowed}
+  .row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .row3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+  .log{font-family:ui-monospace,Menlo,monospace;font-size:11px;color:var(--mut);max-height:120px;overflow:auto;background:#0b1220;padding:6px;border-radius:6px;border:1px solid var(--line);white-space:pre-wrap}
+  .toolbar{position:sticky;top:0;background:var(--panel);padding:6px 0;z-index:2;border-bottom:1px solid var(--line);margin-bottom:10px}
+  .mode{display:flex;gap:4px;margin-bottom:8px}
+  .mode button{flex:1;margin:0;padding:6px;font-size:12px}
+  .mode button[aria-pressed=true]{background:var(--pri)}.mode button[aria-pressed=false]{background:#1f2937}
+  .hint{font-size:11px;color:var(--mut);margin-top:4px;line-height:1.4}
+  table{width:100%;border-collapse:collapse;font-size:12px;margin-top:8px}
+  th,td{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left}th{color:var(--mut);font-weight:500}
+  #camWrap{position:relative;width:100%;background:#000;border-radius:8px;overflow:hidden;display:none}
+  #camVideo{width:100%;display:block}
+  #camGuide{position:absolute;inset:6%;border:2px dashed rgba(59,130,246,.7);border-radius:6px;pointer-events:none}
+  .camBar{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px}
+  .stat{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+  .stat span{font-size:10px;padding:2px 7px;border-radius:4px;background:#1e293b;color:var(--mut)}
+  .stat span.bok{background:rgba(16,185,129,.15);color:var(--ok)}
+  .stat span.ber{background:rgba(239,68,68,.15);color:var(--err)}
+  .stat span.bin{background:rgba(99,102,241,.15);color:#818cf8}
+</style>
+</head>
+<body>
+<header>
+  <h1>OMR Web · Cámara + Calificación</h1>
+  <span class="tag">OpenCV.js</span>
+  <span class="tag" id="cvStatus">cargando…</span>
+</header>
+<main>
+  <aside>
+    <div class="toolbar">
+      <div class="mode" role="tablist">
+        <button id="tabCal" aria-pressed="true">1 · Calibrar</button>
+        <button id="tabGrade" aria-pressed="false">2 · Calificar</button>
+      </div>
+    </div>
+
+    <!-- ============ CALIBRAR ============ -->
+    <section id="paneCal">
+      <fieldset>
+        <legend>Plantilla en blanco</legend>
+        <input type="file" id="tplFile" accept="image/*" capture="environment" />
+        <button id="btnCamTpl" class="ghost">📷 Capturar plantilla con cámara</button>
+        <div class="row">
+          <div><label>N° preguntas</label><input type="number" id="nQ" value="50" min="1" /></div>
+          <div><label>Opciones</label><input type="text" id="opts" value="abcd" /></div>
+        </div>
+        <div class="row3">
+          <div><label>Columnas hoja</label><input type="number" id="nCols" value="6" min="1" /></div>
+          <div><label>Radio burbuja</label><input type="number" id="rad" value="14" min="4" /></div>
+          <div><label>Umbral (0-1)</label><input type="number" id="thr" value="0.55" step="0.05" /></div>
+        </div>
+        <button id="btnDetect" class="ghost">Auto-detectar burbujas</button>
+        <div class="stat" id="detectStat"></div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Corregir posiciones</legend>
+        <div class="mode">
+          <button id="mMove" aria-pressed="true">Mover</button>
+          <button id="mAdd" aria-pressed="false">Añadir</button>
+          <button id="mDel" aria-pressed="false">Borrar</button>
+        </div>
+        <button id="btnSnap" class="ghost">Alinear a rejilla (snap)</button>
+      </fieldset>
+
+      <fieldset>
+        <legend>Clave de respuestas</legend>
+        <textarea id="answerKey" placeholder="Una letra por pregunta, ej: abcdabcd..."></textarea>
+        <div class="row">
+          <button id="btnGenKey" class="ghost">Aleatoria</button>
+          <button id="btnClearKey" class="ghost">Limpiar</button>
+        </div>
+        <label style="margin-top:8px">Cargar desde archivo</label>
+        <input type="file" id="keyFile" accept=".txt,.csv,text/plain" />
+      </fieldset>
+
+      <fieldset>
+        <legend>Guardar entrenamiento</legend>
+        <input type="text" id="tplName" placeholder="Nombre (ej: Mate 5to A)" />
+        <button id="btnSaveLocal" class="ok">Guardar</button>
+        <label style="margin-top:8px">Guardados</label>
+        <select id="tplList"><option value="">— seleccionar —</option></select>
+        <div class="row">
+          <button id="btnLoadLocal" class="ghost">Cargar</button>
+          <button id="btnDelLocal" class="err">Borrar</button>
+        </div>
+        <button id="btnExport" class="ghost">Descargar (.json)</button>
+        <input type="file" id="impTpl" accept="application/json" style="margin-top:6px"/>
+      </fieldset>
+    </section>
+
+    <!-- ============ CALIFICAR ============ -->
+    <section id="paneGrade" style="display:none">
+      <fieldset>
+        <legend>📷 Cámara del celular (Edge AI)</legend>
+        <div class="camBar">
+          <button id="btnCamStart" class="ok">Abrir cámara</button>
+          <button id="btnCamStop" class="ghost" disabled>Cerrar</button>
+        </div>
+        <div id="camWrap"><video id="camVideo" autoplay playsinline muted></video><div id="camGuide"></div></div>
+        <div class="camBar" id="camActions" style="display:none">
+          <button id="btnCamShot" class="ok">📸 Tomar foto</button>
+          <button id="btnCamFlip" class="ghost">🔄 Cambiar cámara</button>
+        </div>
+        <label style="margin-top:8px">
+          <input type="checkbox" id="autoDeskew" checked style="width:auto;margin-right:6px"/>
+          Auto-rectificar perspectiva (deskew)
+        </label>
+        <label>
+          <input type="checkbox" id="autoGradeOnShot" checked style="width:auto;margin-right:6px"/>
+          Calificar automáticamente al capturar
+        </label>
+        <div class="hint">Encuadra la hoja completa dentro del recuadro azul. Funciona con cámara trasera del celular.</div>
+      </fieldset>
+
+      <fieldset>
+        <legend>O subir archivo</legend>
+        <input type="file" id="examFile" accept="image/*" capture="environment" />
+        <div class="row">
+          <div><label>Umbral relleno</label><input type="number" id="thrGrade" value="0.55" step="0.05" /></div>
+          <div><label>Multi-marca</label>
+            <select id="multi"><option value="strict">estricto</option><option value="best">mejor</option></select>
+          </div>
+        </div>
+        <button id="btnGrade" class="ok">Calificar</button>
+        <button id="btnDeskewNow" class="ghost">Rectificar perspectiva ahora</button>
+      </fieldset>
+
+      <fieldset>
+        <legend>Resultado</legend>
+        <div id="score" style="font-size:18px;font-weight:600">—</div>
+        <div id="resultTable" style="max-height:240px;overflow:auto"></div>
+        <button id="btnExportRes" class="ghost">Descargar resultado (.csv)</button>
+      </fieldset>
+
+      <fieldset>
+        <legend>Correcciones (dataset)</legend>
+        <div class="hint">Clic-derecho (o doble-tap) sobre una burbuja para corregirla.</div>
+        <button id="btnExportDS" class="ghost">Descargar dataset (.json)</button>
+        <div id="dsCount" class="hint">0 correcciones.</div>
+      </fieldset>
+    </section>
+
+    <fieldset>
+      <legend>Registro</legend>
+      <div id="log" class="log"></div>
+    </fieldset>
+  </aside>
+
+  <div class="stage">
+    <div class="stage-wrap">
+      <canvas id="img"></canvas>
+      <canvas id="overlay"></canvas>
+    </div>
+  </div>
+</main>
+
+<script async src="https://docs.opencv.org/4.10.0/opencv.js" onload="onCVReady()"></script>
+<script>
+const $ = id => document.getElementById(id);
+const log = m => { const el = $('log'); el.textContent += m + '\n'; el.scrollTop = el.scrollHeight; };
+let cvReady = false;
+function onCVReady(){ cv['onRuntimeInitialized'] = () => { cvReady = true; $('cvStatus').textContent='OpenCV listo'; log('OpenCV cargado.'); }; }
+
+const state = {
+  imgCanvas:$('img'), ov:$('overlay'), imgEl:null, bubbles:[], filteredCircles:[],
+  nQ:50, opts:'abcd', nCols:6, nRows:17, answerKey:'',
+  mode:'move', drag:null,
+  dataset: JSON.parse(localStorage.getItem('omr_dataset')||'[]'),
+  lastResult:null,
+};
+
+const med = a => { const s=[...a].sort((x,y)=>x-y); return s[Math.floor(s.length/2)]; };
+const avg = a => a.length ? a.reduce((s,v)=>s+v,0)/a.length : 0;
+
+/* ===== Tabs ===== */
+$('tabCal').onclick=()=>switchTab('cal'); $('tabGrade').onclick=()=>switchTab('grade');
+function switchTab(t){
+  $('tabCal').setAttribute('aria-pressed',t==='cal');
+  $('tabGrade').setAttribute('aria-pressed',t==='grade');
+  $('paneCal').style.display=t==='cal'?'':'none';
+  $('paneGrade').style.display=t==='grade'?'':'none';
+  redraw();
+}
+
+/* ===== Modo edición ===== */
+for(const [id,m] of [['mMove','move'],['mAdd','add'],['mDel','del']]){
+  $(id).onclick=()=>{ state.mode=m; ['mMove','mAdd','mDel'].forEach(k=>$(k).setAttribute('aria-pressed',$(k).id===id)); };
+}
+
+/* ===== Cargar imagen desde archivo ===== */
+$('tplFile').onchange = e => loadImageFromFile(e.target.files[0]);
+$('examFile').onchange = e => loadImageFromFile(e.target.files[0], { deskew:$('autoDeskew').checked, grade:$('autoGradeOnShot').checked });
+function loadImageFromFile(file, opts={}){
+  if(!file) return;
+  const img = new Image();
+  img.onload = () => { putImage(img); if(opts.deskew) tryDeskew(); if(opts.grade) setTimeout(()=>$('btnGrade').click(),50); };
+  img.src = URL.createObjectURL(file);
+}
+function putImage(img){
+  state.imgEl = img;
+  state.imgCanvas.width = state.ov.width = img.width;
+  state.imgCanvas.height = state.ov.height = img.height;
+  state.imgCanvas.getContext('2d').drawImage(img,0,0);
+  state.filteredCircles=[]; state.lastResult=null;
+  log(`Imagen: ${img.width}×${img.height}.`);
+  redraw();
+}
+
+/* =========================================================
+   CÁMARA · getUserMedia con cámara trasera
+   ========================================================= */
+let camStream=null, camFacing='environment';
+async function startCam(){
+  try{
+    if(camStream) stopCam();
+    camStream = await navigator.mediaDevices.getUserMedia({
+      video:{ facingMode:{ ideal:camFacing }, width:{ ideal:1920 }, height:{ ideal:1440 } },
+      audio:false
+    });
+    const v=$('camVideo'); v.srcObject=camStream;
+    $('camWrap').style.display='block'; $('camActions').style.display='grid';
+    $('btnCamStart').disabled=true; $('btnCamStop').disabled=false;
+    log('Cámara abierta ('+camFacing+').');
+  }catch(err){ alert('No se pudo abrir la cámara: '+err.message); log('Cam err: '+err.message); }
+}
+function stopCam(){
+  if(camStream){ camStream.getTracks().forEach(t=>t.stop()); camStream=null; }
+  $('camWrap').style.display='none'; $('camActions').style.display='none';
+  $('btnCamStart').disabled=false; $('btnCamStop').disabled=true;
+}
+function shootCam(){
+  const v=$('camVideo'); if(!v.videoWidth) return alert('Cámara no lista.');
+  const c=document.createElement('canvas'); c.width=v.videoWidth; c.height=v.videoHeight;
+  c.getContext('2d').drawImage(v,0,0);
+  const img=new Image();
+  img.onload=()=>{
+    putImage(img);
+    if($('autoDeskew').checked) tryDeskew();
+    if($('autoGradeOnShot').checked && state.bubbles.length) setTimeout(()=>$('btnGrade').click(),80);
+    log('Foto capturada '+c.width+'×'+c.height);
+  };
+  img.src=c.toDataURL('image/jpeg',0.92);
+}
+$('btnCamStart').onclick=()=>{ switchTab('grade'); startCam(); };
+$('btnCamStop').onclick=stopCam;
+$('btnCamShot').onclick=shootCam;
+$('btnCamFlip').onclick=async()=>{ camFacing = camFacing==='environment'?'user':'environment'; await startCam(); };
+$('btnCamTpl').onclick=async()=>{ switchTab('cal'); await startCam(); $('btnCamShot').onclick=()=>{ shootCam(); }; };
+window.addEventListener('beforeunload',stopCam);
+
+/* =========================================================
+   AUTO-DESKEW · Detecta los 4 bordes de la hoja y rectifica
+   (Visión artificial edge - todo en navegador)
+   ========================================================= */
+$('btnDeskewNow').onclick=()=>tryDeskew();
+function tryDeskew(){
+  if(!cvReady){ log('OpenCV no listo, omito deskew.'); return false; }
+  if(!state.imgEl) return false;
+  const src = cv.imread(state.imgCanvas);
+  const gray=new cv.Mat(), blur=new cv.Mat(), edges=new cv.Mat();
+  cv.cvtColor(src,gray,cv.COLOR_RGBA2GRAY);
+  cv.GaussianBlur(gray,blur,new cv.Size(5,5),0);
+  cv.Canny(blur,edges,50,150);
+  // dilatar para unir bordes
+  const k=cv.Mat.ones(3,3,cv.CV_8U); cv.dilate(edges,edges,k); k.delete();
+  const contours=new cv.MatVector(); const hier=new cv.Mat();
+  cv.findContours(edges,contours,hier,cv.RETR_EXTERNAL,cv.CHAIN_APPROX_SIMPLE);
+  const imgArea = src.rows*src.cols;
+  let best=null, bestArea=0;
+  for(let i=0;i<contours.size();i++){
+    const c=contours.get(i); const a=cv.contourArea(c);
+    if(a < imgArea*0.2){ c.delete(); continue; }
+    const peri=cv.arcLength(c,true);
+    const approx=new cv.Mat();
+    cv.approxPolyDP(c,approx,0.02*peri,true);
+    if(approx.rows===4 && a>bestArea){
+      if(best) best.delete();
+      best=approx; bestArea=a;
+    } else { approx.delete(); }
+    c.delete();
+  }
+  contours.delete(); hier.delete(); gray.delete(); blur.delete(); edges.delete();
+  if(!best){ src.delete(); log('Deskew: no se encontró hoja (4 esquinas). Sin cambios.'); return false; }
+  // ordenar las 4 esquinas: TL, TR, BR, BL
+  const pts=[];
+  for(let i=0;i<4;i++) pts.push({x:best.data32S[i*2], y:best.data32S[i*2+1]});
+  best.delete();
+  pts.sort((a,b)=>a.y-b.y);
+  const top=pts.slice(0,2).sort((a,b)=>a.x-b.x);
+  const bot=pts.slice(2,4).sort((a,b)=>a.x-b.x);
+  const TL=top[0],TR=top[1],BR=bot[1],BL=bot[0];
+  const wA=Math.hypot(BR.x-BL.x,BR.y-BL.y), wB=Math.hypot(TR.x-TL.x,TR.y-TL.y);
+  const hA=Math.hypot(TR.x-BR.x,TR.y-BR.y), hB=Math.hypot(TL.x-BL.x,TL.y-BL.y);
+  const W=Math.max(wA,wB)|0, H=Math.max(hA,hB)|0;
+  const srcTri=cv.matFromArray(4,1,cv.CV_32FC2,[TL.x,TL.y,TR.x,TR.y,BR.x,BR.y,BL.x,BL.y]);
+  const dstTri=cv.matFromArray(4,1,cv.CV_32FC2,[0,0,W-1,0,W-1,H-1,0,H-1]);
+  const M=cv.getPerspectiveTransform(srcTri,dstTri);
+  const dst=new cv.Mat();
+  cv.warpPerspective(src,dst,M,new cv.Size(W,H),cv.INTER_LINEAR,cv.BORDER_CONSTANT,new cv.Scalar());
+  // pintar de vuelta al canvas
+  state.imgCanvas.width=state.ov.width=W; state.imgCanvas.height=state.ov.height=H;
+  cv.imshow(state.imgCanvas, dst);
+  // proxy imgEl para próximas operaciones
+  const proxy=new Image(); proxy.width=W; proxy.height=H; state.imgEl=proxy;
+  src.delete(); dst.delete(); M.delete(); srcTri.delete(); dstTri.delete();
+  log(`Deskew aplicado → ${W}×${H}.`);
+  redraw();
+  return true;
+}
+
+/* =========================================================
+   DETECCIÓN DE BURBUJAS (lógica conservada)
+   ========================================================= */
+$('btnDetect').onclick=()=>{
+  if(!cvReady) return alert('OpenCV aún no cargó.');
+  if(!state.imgEl) return alert('Sube/captura la plantilla primero.');
+  state.nQ=+$('nQ').value; state.opts=$('opts').value.toLowerCase(); state.nCols=+$('nCols').value;
+  const r=+$('rad').value, nOpt=state.opts.length;
+  const src=cv.imread(state.imgCanvas), gray=new cv.Mat();
+  cv.cvtColor(src,gray,cv.COLOR_RGBA2GRAY); cv.medianBlur(gray,gray,5);
+  const circles=new cv.Mat();
+  cv.HoughCircles(gray,circles,cv.HOUGH_GRADIENT,1,r*1.6,80,22,Math.max(6,Math.floor(r*0.75)),r+6);
+  let found=[];
+  for(let i=0;i<circles.cols;i++) found.push({x:circles.data32F[i*3],y:circles.data32F[i*3+1],r:circles.data32F[i*3+2]});
+  src.delete(); gray.delete(); circles.delete();
+  log(`HoughCircles: ${found.length} círculos brutos.`);
+  if(found.length<nOpt*2){ alert('Muy pocos círculos. Ajusta el radio.'); return; }
+  state.bubbles = assignGrid(found, state.nQ, nOpt, state.nCols);
+  const qDet=new Set(state.bubbles.map(b=>b.q)).size;
+  $('detectStat').innerHTML=`<span>${state.bubbles.length} burbujas</span><span class="ber">${state.filteredCircles.length} filtradas</span><span class="bin">${qDet}/${state.nQ} preguntas</span>`;
+  redraw();
+};
+
+function assignGrid(points,nQ,nOpt,nColsSheet){
+  if(!points.length) return [];
+  const medR=med(points.map(p=>p.r)), minR=medR*0.65;
+  let filtered=points.filter(p=>p.r>=minR);
+  state.filteredCircles=points.filter(p=>p.r<minR);
+  const uniformR=medR; if(!filtered.length) return [];
+  const xs=filtered.map(p=>p.x).sort((a,b)=>a-b);
+  let centroids=[]; const minX=xs[0], maxX=xs[xs.length-1];
+  for(let i=0;i<nColsSheet;i++) centroids.push(minX+(maxX-minX)*i/Math.max(1,nColsSheet-1));
+  let colAssign=new Array(filtered.length).fill(0);
+  for(let it=0;it<20;it++){
+    for(let i=0;i<filtered.length;i++){ let mn=Infinity,bc=0; for(let c=0;c<nColsSheet;c++){ const d=Math.abs(filtered[i].x-centroids[c]); if(d<mn){mn=d;bc=c;} } colAssign[i]=bc; }
+    const nc=Array(nColsSheet).fill(0), ct=Array(nColsSheet).fill(0);
+    for(let i=0;i<filtered.length;i++){ nc[colAssign[i]]+=filtered[i].x; ct[colAssign[i]]++; }
+    for(let c=0;c<nColsSheet;c++) centroids[c]= ct[c]>0? nc[c]/ct[c] : centroids[c];
+  }
+  const sorted=centroids.map((v,i)=>({v,i})).sort((a,b)=>a.v-b.v);
+  const rankMap={}; sorted.forEach((c,r)=>rankMap[c.i]=r);
+  const validCols=[[],[],[]];
+  for(let i=0;i<filtered.length;i++){
+    const rk=rankMap[colAssign[i]];
+    if(rk<3) validCols[rk].push(filtered[i]); else state.filteredCircles.push(filtered[i]);
+  }
+  const out=[]; const colStartQ=[0,20,40];
+  for(let c=0;c<3;c++){
+    const cc=validCols[c]; if(!cc.length) continue;
+    const startQ=colStartQ[c]; cc.sort((a,b)=>a.y-b.y);
+    const rows=[]; let cur=[cc[0]];
+    for(let i=1;i<cc.length;i++){
+      if(cc[i].y - avg(cur.map(p=>p.y)) < uniformR*3.0) cur.push(cc[i]);
+      else { rows.push(cur); cur=[cc[i]]; }
+    }
+    rows.push(cur); rows.sort((a,b)=>med(a.map(p=>p.y))-med(b.map(p=>p.y)));
+    let ri=0;
+    for(const row of rows){
+      const q=startQ+ri; if(q>=nQ) break;
+      row.sort((a,b)=>a.x-b.x);
+      const r=separateNumbersFromOpts(row,nOpt); if(!r) continue;
+      state.filteredCircles.push(...r.nums);
+      for(let opt=0;opt<r.opts.length;opt++) out.push({x:r.opts[opt].x,y:r.opts[opt].y,r:uniformR,q,opt});
+      ri++;
+    }
+  }
+  return out;
+}
+function separateNumbersFromOpts(row,nOpt){
+  if(row.length<nOpt) return null;
+  if(row.length===nOpt) return {opts:row,nums:[]};
+  const gaps=[]; for(let i=0;i<row.length-1;i++) gaps.push({idx:i,gap:row[i+1].x-row[i].x});
+  const sg=[...gaps].sort((a,b)=>b.gap-a.gap);
+  const mg = gaps.length? med(gaps.map(g=>g.gap)) : 0;
+  for(const g of sg){
+    if(g.gap > mg*1.5 && (row.length-(g.idx+1) >= nOpt)){
+      const nums=row.slice(0,g.idx+1), cand=row.slice(g.idx+1);
+      if(cand.length===nOpt) return {opts:cand,nums};
+      if(cand.length>nOpt) return {opts:cand.slice(0,nOpt), nums:[...nums,...cand.slice(nOpt)]};
+    }
+  }
+  let bg=null,bcv=Infinity,bsi=-1;
+  for(let i=0;i<=row.length-nOpt;i++){
+    const g=row.slice(i,i+nOpt); const gg=[]; for(let j=1;j<g.length;j++) gg.push(g[j].x-g[j-1].x);
+    const mn=avg(gg); const sd=Math.sqrt(gg.reduce((s,v)=>s+(v-mn)**2,0)/gg.length);
+    const cv=mn>0?sd/mn:Infinity; if(cv<bcv){bcv=cv;bg=g;bsi=i;}
+  }
+  const nums=row.filter((_,i)=>i<bsi||i>=bsi+nOpt);
+  return bg?{opts:bg,nums}:null;
+}
+
+/* ===== Snap ===== */
+$('btnSnap').onclick=()=>{
+  if(!state.bubbles.length) return;
+  const nOpt=state.opts.length;
+  for(let q=0;q<state.nQ;q++){ const g=state.bubbles.filter(b=>b.q===q); if(g.length<2) continue; const my=med(g.map(b=>b.y)); g.forEach(b=>b.y=my); }
+  const colMap={};
+  for(const b of state.bubbles){
+    const xs=state.bubbles.filter(bb=>bb.q===b.q).map(bb=>bb.x);
+    const colW=Math.max(...xs)-Math.min(...xs)||1; const qm=med(xs);
+    let key=qm; for(const ck of Object.keys(colMap)){ if(Math.abs(qm-+ck)<colW*0.8){ key=+ck; break; } }
+    if(!colMap[key]) colMap[key]=new Set(); colMap[key].add(b.q);
+  }
+  for(const [,qs] of Object.entries(colMap)){
+    for(let opt=0;opt<nOpt;opt++){
+      const xs=state.bubbles.filter(b=>qs.has(b.q)&&b.opt===opt).map(b=>b.x);
+      if(xs.length<2) continue; const mx=med(xs);
+      state.bubbles.forEach(b=>{ if(qs.has(b.q)&&b.opt===opt) b.x=mx; });
+    }
+  }
+  redraw();
+};
+
+/* ===== Render ===== */
+function redraw(){
+  const ov=state.ov; if(!ov.width) return;
+  const ctx=ov.getContext('2d'); ctx.clearRect(0,0,ov.width,ov.height);
+  const res=state.lastResult, opts=state.opts;
+  if(state.filteredCircles.length){
+    ctx.save(); ctx.setLineDash([3,3]);
+    for(const c of state.filteredCircles){
+      ctx.strokeStyle='rgba(71,85,105,.5)'; ctx.lineWidth=1;
+      ctx.beginPath(); ctx.arc(c.x,c.y,c.r||14,0,Math.PI*2); ctx.stroke();
+    }
+    ctx.restore();
+  }
+  state.bubbles.forEach(b=>{
+    let color='rgba(59,130,246,.9)', fill=null;
+    if(res){
+      const ans=res.answers[b.q], key=state.answerKey[b.q]?.toLowerCase(), letter=opts[b.opt];
+      if(ans===letter){ color=(key&&key===letter)?'rgba(16,185,129,.95)':'rgba(239,68,68,.95)'; fill=color.replace(/[\d.]+\)/,'0.2)'); }
+      else if(key===letter){ color='rgba(245,158,11,.9)'; fill=color.replace(/[\d.]+\)/,'0.15)'); }
+    }
+    const r=b.r||14;
+    if(fill){ ctx.fillStyle=fill; ctx.beginPath(); ctx.arc(b.x,b.y,r,0,Math.PI*2); ctx.fill(); }
+    ctx.lineWidth=2; ctx.strokeStyle=color;
+    ctx.beginPath(); ctx.arc(b.x,b.y,r,0,Math.PI*2); ctx.stroke();
+    ctx.font='10px sans-serif'; ctx.fillStyle=color;
+    ctx.fillText((b.q+1)+opts[b.opt], b.x-12, b.y-r-3);
+  });
+}
+
+/* ===== Interacción mouse/touch ===== */
+const ov=$('overlay');
+function relPt(e){
+  const r=ov.getBoundingClientRect();
+  const cx=e.touches?e.touches[0].clientX:e.clientX;
+  const cy=e.touches?e.touches[0].clientY:e.clientY;
+  return { x:(cx-r.left)*(ov.width/r.width), y:(cy-r.top)*(ov.height/r.height) };
+}
+function findBubble(p,tol=20){ let best=-1,bd=tol*tol; state.bubbles.forEach((b,i)=>{ const d=(b.x-p.x)**2+(b.y-p.y)**2; if(d<bd){bd=d;best=i;} }); return best; }
+ov.addEventListener('mousedown',e=>{
+  const p=relPt(e); const i=findBubble(p);
+  if(state.mode==='move'&&i>=0) state.drag=i;
+  else if(state.mode==='del'&&i>=0){ state.bubbles.splice(i,1); redraw(); }
+  else if(state.mode==='add'){
+    const nOpt=state.opts.length;
+    state.bubbles.push({x:p.x,y:p.y,r:+$('rad').value,q:0,opt:0});
+    redraw();
+  }
+});
+ov.addEventListener('mousemove',e=>{ if(state.drag==null) return; const p=relPt(e); state.bubbles[state.drag].x=p.x; state.bubbles[state.drag].y=p.y; redraw(); });
+window.addEventListener('mouseup',()=>state.drag=null);
+ov.addEventListener('contextmenu',e=>{
+  e.preventDefault(); if(!state.lastResult) return;
+  const p=relPt(e); const i=findBubble(p); if(i<0) return;
+  const b=state.bubbles[i];
+  const c=prompt(`P${b.q+1}: letra correcta? (${state.opts})`, state.opts[b.opt]);
+  if(!c) return;
+  state.dataset.push({q:b.q,marcada:state.lastResult.answers[b.q],correcta:c.toLowerCase(),ts:Date.now()});
+  localStorage.setItem('omr_dataset',JSON.stringify(state.dataset));
+  $('dsCount').textContent=`${state.dataset.length} correcciones.`;
+});
+
+/* ===== Clave ===== */
+$('btnGenKey').onclick=()=>{ const n=+$('nQ').value, o=$('opts').value; let s=''; for(let i=0;i<n;i++) s+=o[Math.floor(Math.random()*o.length)]; $('answerKey').value=s; state.answerKey=s.toLowerCase(); };
+$('btnClearKey').onclick=()=>{ $('answerKey').value=''; state.answerKey=''; };
+$('answerKey').oninput=e=>state.answerKey=e.target.value.replace(/\s+/g,'').toLowerCase();
+$('keyFile').onchange=e=>{
+  const f=e.target.files[0]; if(!f) return; const r=new FileReader();
+  r.onload=()=>{ const txt=String(r.result||''); const valid=new Set(($('opts').value||'abcd').toLowerCase().split(''));
+    const lines=txt.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+    const re=/^(\d+)\s*[\),\.\-:\s]\s*([a-zA-Z])\b/; const pairs=[];
+    for(const ln of lines){ const m=ln.match(re); if(m) pairs.push([+m[1],m[2].toLowerCase()]); }
+    let key;
+    if(pairs.length>=lines.length*0.6 && pairs.length){ const max=Math.max(...pairs.map(p=>p[0])); const arr=Array(max).fill(''); pairs.forEach(([n,l])=>{ if(valid.has(l)) arr[n-1]=l; }); key=arr.join(''); }
+    else key=(txt.toLowerCase().match(/[a-z]/g)||[]).filter(l=>valid.has(l)).join('');
+    if(!key) return alert('No se pudieron leer respuestas.');
+    $('answerKey').value=key; state.answerKey=key; log(`Clave cargada (${key.length}).`);
+  }; r.readAsText(f);
+};
+
+/* ===== Guardar / Cargar ===== */
+const TPL_IDX='omr_templates_index';
+function tplJSON(name){ return {name,nQ:state.nQ,opts:state.opts,nCols:state.nCols,nRows:state.nRows,answerKey:state.answerKey,bubbles:state.bubbles,dataset:state.dataset,savedAt:new Date().toISOString()}; }
+function readIdx(){ try{ return JSON.parse(localStorage.getItem(TPL_IDX)||'{}'); }catch(e){ return {}; } }
+function writeIdx(i){ localStorage.setItem(TPL_IDX,JSON.stringify(i)); refreshList(); }
+function refreshList(){ const idx=readIdx(),sel=$('tplList'); sel.innerHTML='<option value="">— seleccionar —</option>'; Object.keys(idx).sort().forEach(n=>{ const o=document.createElement('option'); o.value=n; o.textContent=n; sel.appendChild(o); }); }
+function syncInputs(){ state.nQ=+$('nQ').value; state.opts=$('opts').value; state.nCols=+$('nCols').value; state.answerKey=$('answerKey').value.toLowerCase(); }
+function applyTpl(t){
+  Object.assign(state,{bubbles:t.bubbles||[],nQ:t.nQ,opts:t.opts,nCols:t.nCols||6,nRows:t.nRows||17,answerKey:(t.answerKey||'').toLowerCase()});
+  if(Array.isArray(t.dataset)){ state.dataset=t.dataset; localStorage.setItem('omr_dataset',JSON.stringify(state.dataset)); $('dsCount').textContent=`${state.dataset.length} correcciones.`; }
+  $('nQ').value=t.nQ; $('opts').value=t.opts; $('nCols').value=t.nCols||6; $('answerKey').value=t.answerKey||''; if(t.name) $('tplName').value=t.name;
+  redraw();
+}
+$('btnSaveLocal').onclick=()=>{ syncInputs(); const name=($('tplName').value||'').trim(); if(!name) return alert('Escribe un nombre.'); const idx=readIdx(); if(idx[name]&&!confirm(`"${name}" existe. ¿Sobrescribir?`)) return; localStorage.setItem('omr_template:'+name,JSON.stringify(tplJSON(name))); idx[name]='omr_template:'+name; writeIdx(idx); localStorage.setItem('omr_template_last',name); log(`"${name}" guardado.`); };
+$('btnLoadLocal').onclick=()=>{ const n=$('tplList').value; if(!n) return; const raw=localStorage.getItem('omr_template:'+n); if(!raw) return alert('No encontrado.'); applyTpl(JSON.parse(raw)); localStorage.setItem('omr_template_last',n); };
+$('btnDelLocal').onclick=()=>{ const n=$('tplList').value; if(!n) return; if(!confirm(`Borrar "${n}"?`)) return; localStorage.removeItem('omr_template:'+n); const idx=readIdx(); delete idx[n]; writeIdx(idx); };
+$('btnExport').onclick=()=>{ syncInputs(); const n=($('tplName').value||'plantilla').trim(); const b=new Blob([JSON.stringify(tplJSON(n),null,2)],{type:'application/json'}); const a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download=`omr_${n.replace(/[^\w\-]+/g,'_')}.json`; a.click(); };
+$('impTpl').onchange=e=>{ const f=e.target.files[0]; if(!f) return; const r=new FileReader(); r.onload=()=>{ try{ applyTpl(JSON.parse(r.result)); }catch(err){ alert('JSON inválido.'); } }; r.readAsText(f); };
+window.addEventListener('load',()=>{ refreshList(); const last=localStorage.getItem('omr_template_last'); if(last){ const raw=localStorage.getItem('omr_template:'+last); if(raw){ try{ applyTpl(JSON.parse(raw)); $('tplList').value=last; }catch(e){} } } $('dsCount').textContent=`${state.dataset.length} correcciones.`; });
+
+/* ===== Calificación ===== */
+$('btnGrade').onclick=()=>{
+  if(!cvReady) return alert('OpenCV no cargó.');
+  if(!state.imgCanvas.width) return alert('No hay imagen.');
+  if(!state.bubbles.length) return alert('No hay plantilla calibrada.');
+  const thr=+$('thrGrade').value, multi=$('multi').value, nOpt=state.opts.length;
+  const src=cv.imread(state.imgCanvas), gray=new cv.Mat(); cv.cvtColor(src,gray,cv.COLOR_RGBA2GRAY);
+  const bin=new cv.Mat(); cv.threshold(gray,bin,0,255,cv.THRESH_BINARY_INV+cv.THRESH_OTSU);
+  const fillByQ=Array.from({length:state.nQ},()=>Array(nOpt).fill(0));
+  state.bubbles.forEach(b=>{
+    const r=Math.max(4,(b.r||14)*0.85);
+    const x0=Math.max(0,Math.floor(b.x-r)), y0=Math.max(0,Math.floor(b.y-r));
+    const x1=Math.min(bin.cols,Math.ceil(b.x+r)), y1=Math.min(bin.rows,Math.ceil(b.y+r));
+    let on=0,tot=0;
+    for(let y=y0;y<y1;y++) for(let x=x0;x<x1;x++){
+      if((x-b.x)**2+(y-b.y)**2>r*r) continue;
+      tot++; if(bin.ucharAt(y,x)>0) on++;
+    }
+    fillByQ[b.q][b.opt]=tot?on/tot:0;
+  });
+  src.delete(); gray.delete(); bin.delete();
+  const answers=Array(state.nQ).fill('');
+  for(let q=0;q<state.nQ;q++){
+    const f=fillByQ[q]; const m=f.map((v,i)=>v>=thr?i:-1).filter(i=>i>=0);
+    if(!m.length) answers[q]=''; else if(m.length===1) answers[q]=state.opts[m[0]];
+    else if(multi==='strict') answers[q]='X';
+    else { let bi=0; for(let i=1;i<f.length;i++) if(f[i]>f[bi]) bi=i; answers[q]=state.opts[bi]; }
+  }
+  const key=(state.answerKey||'').toLowerCase(); let ok=0,total=0;
+  for(let q=0;q<state.nQ;q++){ if(key[q]){ total++; if(answers[q]===key[q]) ok++; } }
+  state.lastResult={answers,fill:fillByQ,ok,total};
+  $('score').textContent= total ? `Puntaje: ${ok}/${total} (${(100*ok/total).toFixed(1)}%)` : `Respuestas: ${answers.filter(a=>a).length}/${state.nQ}`;
+  let h='<table><thead><tr><th>P</th><th>Marcada</th><th>Clave</th><th>✓</th></tr></thead><tbody>';
+  for(let q=0;q<state.nQ;q++){ const a=answers[q]||'—', k=key[q]||'—'; const okq=key[q]?(a===key[q]?'✓':'✗'):''; h+=`<tr><td>${q+1}</td><td>${a}</td><td>${k}</td><td>${okq}</td></tr>`; }
+  h+='</tbody></table>'; $('resultTable').innerHTML=h;
+  log(`Calificado: ${ok}/${total} correctas.`);
+  redraw();
+};
+$('btnExportRes').onclick=()=>{ if(!state.lastResult) return; const k=(state.answerKey||'').toLowerCase(); let csv='pregunta,marcada,clave,correcta\n'; state.lastResult.answers.forEach((a,i)=>{ csv+=`${i+1},${a},${k[i]||''},${k[i]?(a===k[i]?1:0):''}\n`; }); const b=new Blob([csv],{type:'text/csv'}); const x=document.createElement('a'); x.href=URL.createObjectURL(b); x.download='resultado.csv'; x.click(); };
+$('btnExportDS').onclick=()=>{ const b=new Blob([JSON.stringify(state.dataset,null,2)],{type:'application/json'}); const a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download='dataset.json'; a.click(); };
+</script>
+</body>
+</html>
